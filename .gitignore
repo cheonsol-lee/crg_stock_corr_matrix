@@ -16,8 +16,7 @@ build/
 # Logs & runtime
 logs/*
 !logs/.gitkeep
-data/stock_price_*.csv
-data/stock_corr_matrix_*.csv
+data/
 
 # IDE
 .idea/
