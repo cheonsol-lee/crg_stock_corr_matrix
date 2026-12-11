@@ -1,0 +1,65 @@
+# 공급자마다 대시보드 실행 탭의 모델 선택지. 여기 없는 모델도 "직접 입력"으로 쓸 수 있다.
+# 이름은 각 공급자의 모델 목록 API에 있는 것이다(2026-11-16 조회). openrouter는 qwen3.8 계열만 둔다.
+choices:
+  openai: [gpt-4o-mini, gpt-4.1-mini, gpt-4.1, gpt-4o, gpt-5-nano, gpt-5-mini, gpt-5, gpt-5.4-nano, gpt-5.4-mini, gpt-5.4,
+           gpt-5.5, gpt-5.6-luna, gpt-5.6-terra, gpt-5.6-sol, gpt-6-luna, gpt-6-sol, gpt-6-astra, gpt-6.1-terra, gpt-6.1-sol]
+  openrouter: [qwen/qwen3.8-flash, qwen/qwen3.8-omni-flash, qwen/qwen3.8-27b, qwen/qwen3.8-max-0902, qwen/qwen3.8-max-prime,
+               qwen/qwen3.8-2.4t-a95b]
+  anthropic: [claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5, claude-fable-5-2, claude-haiku-4-5-20251001]
+  groq: []
+
+# 모델별 호출 설정. 이름은 셸 와일드카드(*)로 맞추고, 표마다 위에서부터 처음 맞는 줄을 쓴다.
+# 날짜가 붙은 판(gpt-5-nano-2025-08-07)도 같은 줄에 걸리도록 끝에 *를 붙인다.
+
+# instructor 방식. 모든 구조화 호출은 instructor를 거쳐 응답을 스키마로 검증하고, 어긋나면 오류를 알려 주며
+# 다시 묻는다. 방식은 모델에게 스키마를 어떻게 알려 주느냐다.
+#   json_schema      OpenAI 구조화 출력(response_format json_schema, strict). API가 디코딩에서 응답 모양을 강제한다.
+#                    strict는 모든 칸 required · additionalProperties false인 스키마만 받아 클라이언트가 보낼 때 바꾼다
+#   tools            함수 호출. 스키마는 tools 인자로 간다
+#   tools_strict     함수 호출 + strict
+#   json             response_format json_object. 이건 모양을 알려 주지 않으므로 스키마를 프롬프트 끝에 붙인다
+#   anthropic_tools  Anthropic 도구 사용
+# gpt-4o-mini는 네 방식 모두 형식을 지키고, json_schema에서 섹터 판정이 가장 낫다(2026-11-15 시험).
+# gpt-5-nano는 어느 방식이든 섹터를 겹치거나 엉뚱하게 내서 판정에 쓰지 않는다.
+# 기본은 json_schema다. json은 아무 JSON 객체나 통과시켜, 2026-12-03 qwen/qwen3.8-27b가 빈 객체 {}를 세 번 내고
+# 실패했다. 같은 보고서를 json_schema로 부르니 모두 통과했다. json_schema를 받지 않는 서버의 모델만 json으로 따로 적는다.
+instructor_mode:
+  "claude*": anthropic_tools
+  "*": json_schema
+
+# reasoning_effort. 추론은 늘 끈다 — 추론형 모델에는 그 모델이 받는 가장 낮은 값을 보낸다. 적지 않은 모델에는
+# 보내지 않는다(gpt-4o-mini · gpt-4.1-mini는 추론형이 아니라 이 인자를 받지 않는다).
+# 2026-11-15 확인: gpt-5-nano · gpt-5-mini는 none을 거부하고 minimal에서 추론 토큰 0, gpt-5.4 계열은 none을 받는다.
+# 2026-11-18 확인: gpt-6-luna · gpt-6.1-terra · gpt-5.6-terra · gpt-5.6-luna는 none을 받고 추론 토큰 0(gpt-5.6은 아래 gpt-5.* 줄), gpt-6.1-sol은 none · minimal을 거부하고
+# low에서 추론 토큰 0. 셋 다 minimal은 거부한다. 표는 위에서부터 처음 맞는 줄이라 sol을 gpt-6* 앞에 둔다.
+reasoning_effort:
+  "gpt-6.1-sol*": low
+  "gpt-6*": none
+  "gpt-5-nano*": minimal
+  "gpt-5-mini*": minimal
+  "gpt-5.*": none
+
+# extra_body. 요청 본문에 그대로 합치는 공급자별 인자(JSON 객체) — reasoning_effort를 받지 않는 모델의 추론 끄기 등.
+# 환경 변수 LLM_EXTRA_BODY가 있으면 그 값을 이 위에 덮어 합친다. 적지 않은 모델에는 보내지 않는다.
+#   qwen/*  OpenRouter의 Qwen. reasoning_effort 없이 부르면 모델 기본값으로 추론이 켜진다 — 2026-11-29 실험에서
+#           qwen/qwen3.8-27b가 품목 6건 JSON에 출력 1만 5천 토큰 · 1분 넘게 걸리고 출력 한도(16384)에 잘렸다.
+#           OpenRouter의 reasoning.enabled=false로 끈다(2026-11-06 qwen3.8-flash 시험에서 끄면 약 20배 빨랐다).
+#           provider.require_parameters=true는 요청 인자(response_format json_schema 등)를 모두 받는 공급자에게만
+#           보내게 한다. 없으면 스키마를 무시하는 공급자로 갈 수 있고, 받는 공급자가 없으면 오류가 난다.
+#           이름은 대소문자를 가린다 — 로컬 vLLM의 Qwen/…은 이 줄에 걸리지 않는다(보통 chat_template_kwargs.enable_thinking=false)
+extra_body:
+  "qwen/*": {reasoning: {enabled: false}, provider: {require_parameters: true}}
+
+# temperature. 호출 코드는 원하는 값(추출·판정은 0)을 넘기고, 실제로 보내는 값은 이 표가 정한다.
+#   숫자  호출이 무엇을 넘기든 이 값으로 보낸다(모델이 받는 값이 정해져 있을 때)
+#   null  temperature를 보내지 않는다(모델 기본값)
+#   목록에 없는 모델은 호출이 넘긴 값을 그대로 보낸다.
+# 아래 값은 OpenAI API에 temperature 0과 1을 직접 보내 확인한 결과다.
+#   gpt-5-nano, gpt-5-mini  1만 받는다(0은 400 오류)
+#   gpt-5.4-nano, gpt-5.4-mini, gpt-4.1-mini, gpt-4o-mini  0을 받는다 → 적지 않는다
+#   gpt-6-luna, gpt-6.1-terra, gpt-6.1-sol, gpt-5.6-terra, gpt-5.6-luna  0을 거부한다(2026-11-18) → 보내지 않는다
+temperature:
+  "gpt-6*": null
+  "gpt-5.6*": null
+  "gpt-5-nano*": 1
+  "gpt-5-mini*": 1

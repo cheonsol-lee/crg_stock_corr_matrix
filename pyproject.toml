@@ -1,0 +1,48 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "crg-stock-corr-matrix"
+version = "0.1.0"
+description = "KRX 전종목 일별 시세를 모아 수익률 상관행렬과 관계 엣지를 PostgreSQL에 쌓는다."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "CRG Team" }]
+dependencies = [
+    "pydantic>=2.13.0",
+    "pydantic-settings>=2.14.0",
+    "python-dotenv>=1.2.0",
+    "pandas>=2.2.0",
+    "numpy>=1.26.0",
+    "requests>=2.32.0",
+    "pyyaml>=6.0.2",
+    "psycopg[binary]>=3.2.0",
+    "tqdm>=4.67.0",
+    "yfinance>=0.2.50",
+    "matplotlib>=3.9.0",
+    "seaborn>=0.13.0",
+    "urllib3>=2.2.0",
+    "openai>=1.60.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "ruff>=0.15.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/crg_stock_corr_matrix"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
