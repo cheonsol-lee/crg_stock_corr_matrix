@@ -29,7 +29,7 @@ def save_stock_price_csv(
     end_dt: str,
     data_dir: Path = DATA_DIR,
 ) -> Path:
-    """수집한 시세를 ``data/stock_price_{STOCK_START_DT}_{STOCK_END_DT}.csv`` 로 쓴다."""
+    """수집한 시세를 ``data/stock_price_{START_DATE}_{END_DATE}.csv`` 로 쓴다."""
     data_dir.mkdir(parents=True, exist_ok=True)
     path = data_dir / f"stock_price_{start_dt}_{end_dt}.csv"
     frame = df if df is not None else pd.DataFrame()
@@ -48,7 +48,7 @@ def run_stock_price(
     start = str(start_dt or "").strip()
     end = str(end_dt or "").strip()
     if not start or not end:
-        raise ValueError("STOCK_START_DT 와 STOCK_END_DT 를 입력하세요. 예: 20260901")
+        raise ValueError("START_DATE 와 END_DATE 를 입력하세요. 예: 20260901")
 
     log_path = get_daily_log_path()
     print(

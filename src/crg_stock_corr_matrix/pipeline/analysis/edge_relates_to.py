@@ -257,7 +257,7 @@ def calculate_kospi_daily_returns(
     start_date: str | None = None,
     end_date: str | None = None,
 ) -> pd.DataFrame:
-    """yfinance KOSPI 종가로 일간 수익률을 계산한다."""
+    """KOSPI 종가로 일간 수익률을 계산한다."""
     df = _prepare_kospi_close_df(kospi_df)
     df["kospi_return"] = df["kospi_close"].pct_change()
     df = _filter_by_date(df, start_date=start_date, end_date=end_date)

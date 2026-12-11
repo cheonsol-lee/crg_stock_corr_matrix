@@ -1,4 +1,6 @@
-"""개장일 시세를 ``source.stock_price`` 에 적재하고 ``data/stock_price_{STOCK_START_DT}_{STOCK_END_DT}.csv`` 로 남긴다.
+"""개장일 시세를 수집해 ``data/stock_price_{START_DATE}_{END_DATE}.csv`` 로만 남긴다.
+
+DB는 조회하지도 저장하지도 않는다.
 
   python scripts/run/stock_price.py
 """
@@ -15,8 +17,8 @@ if str(SRC) not in sys.path:
 from crg_stock_corr_matrix.pipeline.collection.main import run_stock_price  # noqa: E402
 
 if __name__ == "__main__":
-    STOCK_START_DT = "20261201"
-    STOCK_END_DT = "20261211"
-    STOCK_PERSIST = True
+    START_DATE = "20261201"
+    END_DATE = "20261211"
+    PERSIST = False
 
-    run_stock_price(STOCK_START_DT, STOCK_END_DT, persist=STOCK_PERSIST)
+    run_stock_price(START_DATE, END_DATE, persist=PERSIST)

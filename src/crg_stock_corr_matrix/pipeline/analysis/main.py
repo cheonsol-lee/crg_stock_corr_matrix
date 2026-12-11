@@ -27,16 +27,16 @@ setup_logging()
 @with_daily_file_log
 @log_elapsed
 def run_stock_corr_matrix(start_date: str, end_date: str) -> None:
-    """전종목 상관행렬을 ``source.stock_corr_matrix`` 에 적재한다."""
+    """``data/stock_price_{START_DATE}_{END_DATE}.csv`` 로 상관행렬 CSV를 만든다."""
     start = str(start_date or "").strip()
     end = str(end_date or "").strip()
     if not start or not end:
         raise ValueError(
-            "CORR_START_DATE 와 CORR_END_DATE 를 입력하세요. 예: 2025-09-01"
+            "START_DATE 와 END_DATE 를 입력하세요. 예: 20261201"
         )
     if start > end:
         raise ValueError(
-            "CORR_START_DATE 는 CORR_END_DATE 보다 늦을 수 없습니다. "
+            "START_DATE 는 END_DATE 보다 늦을 수 없습니다. "
             f"{start} > {end}"
         )
     load_stock_corr_matrix(start, end)

@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Sequence
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +31,11 @@ from crg_stock_corr_matrix.common.log import PIPELINE_LOGGER, log_elapsed
 
 DATA_KRX_JSON_URL = "https://data.krx.co.kr/comm/bldAttendant/getJsonData.cmd"
 DATA_KRX_QUOTE_BLD = "dbms/MDC/STAT/standard/MDCSTAT01501"
+DATA_KRX_INDEX_BLD = "dbms/MDC/STAT/standard/MDCSTAT00301"
 DATA_KRX_MKT_ID = "ALL"  # STK=KOSPI, KSQ=KOSDAQ, KNX=KONEX, ALL=전 시장
+# KOSPI 종합지수. pykrx 티커 1001 = indIdx 1 + indIdx2 001
+KOSPI_INDEX_IND_IDX = "1"
+KOSPI_INDEX_IND_IDX2 = "001"
 DATA_KRX_LOGIN_PAGE = "https://data.krx.co.kr/contents/MDC/COMS/client/MDCCOMS001.cmd"
 DATA_KRX_LOGIN_JSP = "https://data.krx.co.kr/contents/MDC/COMS/client/view/login.jsp?site=mdc"
 DATA_KRX_LOGIN_URL = "https://data.krx.co.kr/contents/MDC/COMS/client/MDCCOMS001D1.cmd"
@@ -443,25 +447,131 @@ def load_stock_price_closes(
     return pd.DataFrame.from_records(rows, columns=columns)
 
 
+def _fetch_data_krx_index_daily(
+    start_ymd: str,
+    end_ymd: str,
+    *,
+    ind_idx: str,
+    ind_idx2: str,
+    timeout: float,
+) -> list[dict]:
+    """지수 일별 시세(``MDCSTAT00301``)를 조회한다. ``end_ymd`` 는 포함한다."""
+    global _data_krx_session
+    session = _get_data_krx_session(timeout=timeout)
+    headers = {
+        "User-Agent": DATA_KRX_USER_AGENT,
+        "Referer": "https://data.krx.co.kr/contents/MDC/MDI/outerLoader/index.cmd",
+        "X-Requested-With": "XMLHttpRequest",
+    }
+    payload = {
+        "bld": DATA_KRX_INDEX_BLD,
+        "locale": "ko_KR",
+        "indIdx": ind_idx,
+        "indIdx2": ind_idx2,
+        "strtDd": start_ymd,
+        "endDd": end_ymd,
+        "share": "1",
+        "money": "1",
+        "csvxls_isNo": "false",
+    }
+    last_error: Exception | None = None
+    for attempt in range(3):
+        try:
+            response = session.post(
+                DATA_KRX_JSON_URL,
+                headers=headers,
+                data=payload,
+                timeout=timeout,
+            )
+            if response.status_code in {401, 403} or (response.text or "").strip() == "LOGOUT":
+                _data_krx_session = None
+                session = _get_data_krx_session(timeout=timeout)
+                response = session.post(
+                    DATA_KRX_JSON_URL,
+                    headers=headers,
+                    data=payload,
+                    timeout=timeout,
+                )
+            if response.status_code in {429, 500, 502, 503, 504} and attempt < 2:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            response.raise_for_status()
+            data = response.json()
+            rows = data.get("output")
+            if rows is None:
+                rows = data.get("OutBlock_1")
+            if rows is None:
+                return []
+            if not isinstance(rows, list):
+                raise RuntimeError("data.krx 지수 시세가 배열이 아닙니다.")
+            return [row for row in rows if isinstance(row, dict)]
+        except PermissionError:
+            raise
+        except (requests.RequestException, ValueError) as exc:
+            last_error = exc
+            if attempt < 2:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            raise
+    raise RuntimeError(f"data.krx 지수 시세 호출 실패({start_ymd}~{end_ymd}): {last_error}")
+
+
 def load_kospi(
     start: str = "2026-02-20",
     end: str | None = None,
     ticker: str = "^KS11",
 ) -> pd.DataFrame:
-    """yfinance로 KOSPI 지수(``^KS11``)를 조회한다."""
-    import yfinance as yf
+    """data.krx로 KOSPI 종합지수 일별 종가를 조회한다.
 
-    download_kwargs: dict[str, Any] = {
-        "tickers": ticker,
-        "start": start,
-        "auto_adjust": False,
-        "progress": False,
-    }
-    if end is not None:
-        download_kwargs["end"] = end
-    kospi_df = yf.download(**download_kwargs)
-    if kospi_df is None or kospi_df.empty:
-        raise ValueError("KOSPI 지수 데이터를 조회하지 못했습니다.")
+    ``end`` 는 종료일을 포함하지 않는다. 반환은 ``Date`` 인덱스와 ``Close`` 컬럼이다.
+    ``ticker`` 는 ``^KS11`` 또는 ``1001`` (KOSPI 종합지수)만 받는다.
+    """
+    if ticker not in {"^KS11", "1001"}:
+        raise ValueError(f"KOSPI 종합지수만 조회합니다: {ticker!r}")
+    start_day = _parse_ymd(start)
+    if end is None:
+        end_day = date.today()
+    else:
+        end_day = _parse_ymd(end) - timedelta(days=1)
+    if end_day < start_day:
+        raise ValueError(
+            "KOSPI 조회 종료일이 시작일보다 앞입니다. "
+            f"{_format_ymd(start_day)} ~ {_format_ymd(end_day)}"
+        )
+    start_ymd = _format_ymd(start_day)
+    end_ymd = _format_ymd(end_day)
+    _announce_api(API_DATA_KRX, detail="MDCSTAT00301/KOSPI")
+    rows = _fetch_data_krx_index_daily(
+        start_ymd,
+        end_ymd,
+        ind_idx=KOSPI_INDEX_IND_IDX,
+        ind_idx2=KOSPI_INDEX_IND_IDX2,
+        timeout=60.0,
+    )
+    if not rows:
+        raise ValueError(
+            "KOSPI 지수 데이터를 조회하지 못했습니다. "
+            f"({start_ymd}~{end_ymd})"
+        )
+    kospi_df = pd.DataFrame(rows)
+    kospi_df["Date"] = pd.to_datetime(kospi_df["TRD_DD"], errors="coerce")
+    kospi_df["Close"] = pd.to_numeric(
+        kospi_df["CLSPRC_IDX"].map(lambda value: _as_text(value, strip_comma=True)),
+        errors="coerce",
+    )
+    kospi_df = (
+        kospi_df.dropna(subset=["Date", "Close"])
+        .sort_values("Date")
+        .drop_duplicates(subset=["Date"], keep="last")
+        .set_index("Date")
+    )
+    kospi_df.index.name = "Date"
+    kospi_df = kospi_df.loc[:, ["Close"]]
+    if kospi_df.empty:
+        raise ValueError(
+            "KOSPI 지수 데이터를 조회하지 못했습니다. "
+            f"({start_ymd}~{end_ymd})"
+        )
     print(f"kospi_df shape={kospi_df.shape}", flush=True)
     return kospi_df
 
@@ -973,7 +1083,7 @@ def _filter_by_date(
 
 
 def _prepare_kospi_close_df(kospi_df: pd.DataFrame) -> pd.DataFrame:
-    """yfinance KOSPI DataFrame에서 ``base_dt``, ``kospi_close`` 를 추출한다."""
+    """KOSPI DataFrame에서 ``base_dt``, ``kospi_close`` 를 추출한다."""
     df = kospi_df.copy()
     if isinstance(df.columns, pd.MultiIndex):
         df.columns = df.columns.get_level_values(0)
